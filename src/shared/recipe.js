@@ -168,23 +168,16 @@ export function shareableRecipe(input){
   const recipe=readRecipe(input);
   if(!recipe)return null;
   const marks=recipe.strokes.concat(...recipe.pieces.map(piece=>piece.marks||[]));
-  let points=0,travel=0;
+  let points=0;
   for(const mark of marks)points+=mark.line.length;
   for(const tolerance of [1,3]){
     if(points<=5000)break;
     points=0;
     for(const mark of marks){mark.line=simplifyLine(mark.line,tolerance);points+=mark.line.length;}
   }
-  // Lines are stored in local texture coordinates. A line across an olive
-  // deposits far fewer samples than the same coordinates across a whole loaf.
-  for(const [surface,width] of [[recipe.strokes,1],...recipe.pieces.map(p=>[p.marks||[],pantry[p.food].size||1])]){
-    for(const {line} of surface){
-      for(let i=1;i<line.length;i++)travel+=width*Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]);
-    }
-  }
-  return points<=5000&&travel<=80000?recipe:null;
+  return recipe;
 }
-export const paintingLimitMessage='Bu tarifte çok fazla uzun çizgi var. Birkaç sürme izini kaldırıp tekrar dene.';
+export const invalidRecipeMessage='Tarifin kayıt verisi okunamadı.';
 export function recipeFromHash(hash) {
   try {if(!hash.startsWith('#simit=')||hash.length>750000)return null;return shareableRecipe(JSON.parse(atob(hash.slice(7))));}catch{return null;}
 }

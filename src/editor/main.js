@@ -9,7 +9,7 @@ import { editHistory } from './undo-history.js';
 import { chooseSlice } from './slicing.js';
 import { mountMusic, musicCredits } from './music.js';
 import { mountShelf } from '../shared/shelf.js';
-import { cameraNames, breads, cloths, ingredients, pantry, pasteRemaining, canMirror, canSlice, cutServings, wholeCuts, openingPercent, isTool, emptyRecipe, readRecipe, shareableRecipe, paintingLimitMessage, recipeFromHash, recipeURL, clamp, round, photoCovers, photoCoverFor, boundedCoverPose } from '../shared/recipe.js';
+import { cameraNames, breads, cloths, ingredients, pantry, pasteRemaining, canMirror, canSlice, cutServings, wholeCuts, openingPercent, isTool, emptyRecipe, readRecipe, shareableRecipe, invalidRecipeMessage, recipeFromHash, recipeURL, clamp, round, photoCovers, photoCoverFor, boundedCoverPose } from '../shared/recipe.js';
 import { photoStore } from './album-store.js';
 import { teaName } from '../shared/tea.js';
 import { images as teaImages, drawPour } from '../shared/dish-drawing.js';
@@ -802,7 +802,7 @@ function photoPreview(record,fromAlbum=false){
   };
   $('#share').onclick=async()=>{
     const recipe=shareableRecipe(record.recipe);
-    if(!recipe){feedback.textContent=paintingLimitMessage;return;}
+    if(!recipe){feedback.textContent=invalidRecipeMessage;return;}
     const link=recipeURL(recipe);
     try{await navigator.clipboard.writeText(link);feedback.textContent='Bağlantı kopyalandı.';}
     catch{const input=document.createElement('input');input.readOnly=true;input.value=link;feedback.replaceChildren(input);if(feedback.isConnected&&sheet.open)input.select();}
@@ -819,7 +819,7 @@ function publishPhoto(record,fromAlbum){
     submit.disabled=true;feedback.textContent='Asılıyor…';
     try{
       const {angle,pose,frame}=record,recipe=shareableRecipe(record.recipe);
-      if(!recipe)throw Error(paintingLimitMessage);
+      if(!recipe)throw Error(invalidRecipeMessage);
       const result=await boardWrite('',{title:name.value,recipe,angle,pose,frame});
       if(!sheet.open||!photos.send('published',visit))return;
       dialog(result.created?'Tarifin panoda':'Bu tarif zaten panoda','<div class="buttons"><a id="see-post" class="primary">Panoda gör</a><button id="copy-post">Bağlantıyı kopyala</button><button id="copy-removal">Özel kaldırma bağlantısı</button></div><p class="feedback" role="status"></p>',true);

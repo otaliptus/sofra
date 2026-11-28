@@ -12,22 +12,34 @@ const flakes={
 function sampler(seed){
   return ()=>{seed=Math.imul(1664525,seed)+1013904223|0;return (seed>>>0)/4294967296;};
 }
-function alongPath(points,spacing,visit){
-  let traveled=0,next=0;
+// Keep the whole gesture, with a fixed upper bound on brush impressions.
+// A long stroke spaces its impressions farther apart along the same path.
+export function alongPath(points,spacing,limit,visit,keepTurns=false){
+  let length=0;
+  for(let i=1;i<points.length;i++)length+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+  const step=Math.max(spacing,length/(limit-1));
+  let traveled=0,sample=0;
   for(let i=1;i<points.length;i++){
     const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y,len=Math.hypot(dx,dy);
     if(!len)continue;
     const heading=Math.atan2(dy,dx);
-    while(next<=traveled+len){
-      const f=(next-traveled)/len;visit(x+dx*f,y+dy*f,heading,next);next+=spacing;
+    while(sample<limit&&sample*step<=traveled+len){
+      const next=sample*step,f=(next-traveled)/len;
+      visit(x+dx*f,y+dy*f,heading,next);sample++;
     }
     traveled+=len;
+    // For continuous ribbons, retain the recorded turn between impressions.
+    // The recipe format bounds these extra vertices to 160 per stroke.
+    if(keepTurns&&step>spacing&&i<points.length-1&&traveled-(sample-1)*step>.01&&sample*step-traveled>.01){
+      visit(points[i][0],points[i][1],heading,traveled,true);
+    }
   }
   if(!traveled)visit(points[0][0],points[0][1],-.28,0);
+  return length;
 }
 const chia={size:2.75,stretch:.62,count:20,colors:['#353130','#514b44','#817669','#c7bdac','#a29a8b']};
 function scatter(ctx,spec,points,unit,random){
-  alongPath(points,22*unit,(x,y)=>{
+  alongPath(points,22*unit,32,(x,y)=>{
     for(let i=0;i<spec.count;i++){
       const a=random()*Math.PI*2,r=Math.sqrt(random())*44*unit;
       const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r*.83;
@@ -120,11 +132,12 @@ const tau=Math.PI*2;
 // dense mouse input produce the same taper and cross-section.
 function trace(points,spacing) {
   const path=[];
-  alongPath(points,spacing,(x,y,a,d)=>path.push({x,y,a,d}));
+  const length=alongPath(points,spacing,256,(x,y,a,d,turn)=>path.push({x,y,a,d,turn}),true);
   const [x,y]=points.at(-1),end=path.at(-1),tail=Math.hypot(x-end.x,y-end.y);
-  if(tail>.01)path.push({x,y,a:end.a,d:end.d+tail});
+  if(tail>.01)path.push({x,y,a:end.a,d:length});
   const raw=path.map(p=>[p.x,p.y]);
   for(let i=1;i<path.length-1;i++){
+    if(path[i].turn)continue;
     // The material rounds tight turns as it leaves the nozzle.
     const reach=Math.min(3,i,path.length-1-i);
     let x=0,y=0,weight=0;
@@ -146,9 +159,11 @@ function spreadPaste(ctx,image,points,unit,mark){
   const pepper=mark.food==='biber-salcasi',load=mark.load??1;
   const path=trace(points,4*unit),end=path.at(-1),length=end.d/unit;
   if(path.length===1)path[0].a=-.28;
-  const heel=22*load+7,tip=28,spacing=3;
+  const heel=22*load+7,tip=28,span=length+tip+heel;
+  const strips=Math.min(320,Math.ceil(span/3)),spacing=Math.max(3,span/320);
   let segment=0;
-  for(let d=-heel;d<length+tip;d+=spacing){
+  for(let i=0;i<strips;i++){
+    const d=-heel+i*spacing;
     const at=d*unit;
     while(segment+1<path.length-1&&path[segment+1].d<at)segment++;
     const a=path[segment],b=path[segment+1]||a;
@@ -255,7 +270,7 @@ function serve(ctx,art,mark,points,unit,random,relief){
       ctx.stroke();
     }
   }
-  alongPath(points,spec.spacing*unit,(x,y,angle,distance)=>{
+  alongPath(points,spec.spacing*unit,32,(x,y,angle,distance)=>{
     const first=distance===0;
     const variant=Math.floor(random()*3);
     const size=spec.width*unit*scale*(first?1:(id==='menemen'?.87:id==='jam'?.70:.52))*(.9+.2*random());

@@ -18,6 +18,7 @@ test('Worker receipts, weekly scores and charged quotas across removal, republic
       function bound(args){
         return {
           bind:(...next)=>bound(next),
+          all:async()=>({results:stmt.all(...args)}),
           first:async column=>{const row=stmt.get(...args);return (column?row?.[column]:row)??null;},
           run:async()=>({meta:{changes:stmt.run(...args).changes}})
         };
@@ -27,7 +28,7 @@ test('Worker receipts, weekly scores and charged quotas across removal, republic
     batch:async statements=>Promise.all(statements.map(stmt=>stmt.run()))
   }};
   const original=Object.getOwnPropertyDescriptor(globalThis,'caches');
-  Object.defineProperty(globalThis,'caches',{configurable:true,value:{default:{delete:async()=>true}}});
+  Object.defineProperty(globalThis,'caches',{configurable:true,value:{default:{delete:async()=>true,match:async()=>null,put:async()=>{}}}});
   t.after(()=>{if(original)Object.defineProperty(globalThis,'caches',original);else delete globalThis.caches;});
   let now=Date.parse('2026-11-21T20:59:59Z');
   t.mock.method(Date,'now',()=>now);
@@ -51,6 +52,19 @@ test('Worker receipts, weekly scores and charged quotas across removal, republic
   assert.equal((await send('b','','POST',large)).data.created,false);
   assert.equal((await send('b','/'+painted.data.id,'DELETE')).status,200);
   assert.equal((await send('b','','POST',{...input,padding:'x'.repeat(448*1024)})).status,413);
+  const folded=Array.from({length:160},(_,i)=>[i%2?923:101,100+5*i]);
+  const strokes=Array.from({length:200},()=>({food:'mayonez',line:folded}));
+  const dense={...input,recipe:{...emptyRecipe(),strokes}};
+  const firstDense=await send('c','','POST',dense);
+  const secondDense=await send('c','','POST',{...dense,recipe:{...dense.recipe,cloth:'tokat'}});
+  assert.equal(firstDense.status,201);assert.equal(secondDense.status,201);
+  const page1=(await send('a','?sort=new','GET')).data;
+  assert.equal(page1.posts.length,1);assert.ok(page1.after);
+  const page2=(await send('a','?sort=new&after='+page1.after,'GET')).data;
+  assert.equal(page2.after,null);
+  assert.deepEqual(new Set([page1.posts[0].id,page2.posts[0].id]),new Set([firstDense.data.id,secondDense.data.id]));
+  assert.deepEqual(page2.posts[0].recipe.strokes,strokes);
+  for(const id of [firstDense.data.id,secondDense.data.id])assert.equal((await send('c','/'+id,'DELETE')).status,200);
   const publish=()=>send('a','','POST',input);
   const first=await publish();assert.equal(first.status,201);
   const post='/'+first.data.id,vote=actor=>send(actor,post+'/vote');

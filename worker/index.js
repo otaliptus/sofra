@@ -1,10 +1,10 @@
-import { shareableRecipe } from '../src/shared/recipe.js';
+import { invalidRecipeMessage, readRecipe } from '../src/shared/recipe.js';
 import { breadStackMessage, exceedsBreadStack } from '../src/shared/bread-stack.js';
 import { securityHeaders } from './security-headers.mjs';
 
 // The editor can record 200 strokes of 160 coordinate pairs. Bound the
-// transport separately from the normalized scene that D1 actually stores.
-const root='/api/pano', rowLimit=8, bodyLimit=448*1024, sceneLimit=96*1024;
+// request and normalized scene so even the densest valid painting fits.
+const root='/api/pano', rowLimit=8, bodyLimit=448*1024;
 const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{
   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers
 }});
@@ -34,8 +34,10 @@ export function normalizePost(input){
   if(!input||typeof input.title!=='string')fail(400,'Tarife bir ad ver.');
   const title=input.title.normalize('NFC').trim().replace(/\s+/gu,' ');
   if(!title||[...title].length>48||/[\p{Cc}\p{Cf}<>]/u.test(title))fail(400,'Tarif adı 1–48 karakter olmalı.');
-  const recipe=shareableRecipe(input.recipe);
-  if(!recipe)fail(400,'Bu tarif panoda gösterilemiyor. Daha sade bir tarif dene.');
+  // The editor already compacts its outgoing paths. Validate in linear time
+  // here, including older clients that send the original samples.
+  const recipe=readRecipe(input.recipe);
+  if(!recipe)fail(400,invalidRecipeMessage);
   if(exceedsBreadStack(recipe))fail(400,breadStackMessage);
   const photoTop=recipe.photoCover==='full'?{x:0,z:0,yaw:0}:recipe.photoCover==='custom'?recipe.photoCoverPose??recipe.coverPose:null;
   if(photoTop&&exceedsBreadStack(recipe,photoTop))fail(400,breadStackMessage);
@@ -49,7 +51,7 @@ export function normalizePost(input){
     finite(f.distance,.1,20)&&finite(f.tan,.1,1)&&finite(f.aspect,.1,12)
     ?{target:f.target,distance:f.distance,tan:f.tan,aspect:f.aspect}:undefined;
   const scene=JSON.stringify({recipe,angle,pose:camera,frame});
-  if(new TextEncoder().encode(scene).length>sceneLimit)fail(413,'Tarif çok büyük.');
+  if(new TextEncoder().encode(scene).length>bodyLimit)fail(413,'Tarif çok büyük.');
   return {title,scene};
 }
 function cookieName(url){return url.protocol==='https:'?'__Host-sofra-pano':'sofra-pano-dev';}
@@ -101,8 +103,14 @@ async function feed(url,env,ctx,time){
   if(!cursor){const hit=await caches.default.match(key);if(hit)return hit;}
   const {sql,values}=feedQuery(sort,time,cursor);
   const {results}=await env.DB.prepare(sql).bind(...values).all();
-  const rows=results.slice(0,rowLimit),last=rows.at(-1);
-  const response=json({posts:rows.map(item),after:results.length>rowLimit?[last.total,last.created,last.id].join('.'):null},200,
+  const rows=[];let bytes=0;
+  for(const row of results){
+    // Normalized scenes contain only ASCII catalogue keys and numbers.
+    if(rows.length===rowLimit||(rows.length&&bytes+row.scene.length>bodyLimit))break;
+    rows.push(row);bytes+=row.scene.length;
+  }
+  const last=rows.at(-1);
+  const response=json({posts:rows.map(item),after:results.length>rows.length?[last.total,last.created,last.id].join('.'):null},200,
     cursor?{}:{'Cache-Control':'public, max-age=0, s-maxage=20'});
   if(!cursor)ctx.waitUntil(caches.default.put(key,response.clone()));
   return response;

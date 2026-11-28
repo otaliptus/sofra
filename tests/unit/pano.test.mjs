@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {calendar,feedQuery,normalizePost} from '../../worker/index.js';
-import {emptyRecipe,readRecipe,shareableRecipe} from '../../src/shared/recipe.js';
+import {emptyRecipe,readRecipe,shareableRecipe,recipeFromHash} from '../../src/shared/recipe.js';
+import {alongPath} from '../../src/scene/food-marks.js';
 import {readTable} from '../../src/table/model.js';
 
 function migrate(db,name){
@@ -39,17 +40,33 @@ test('rankings show new recipes at zero and retain older recipes voted on in the
   assert.deepEqual(page('day').slice(0,3),[[7,1],[1,1],[15,0]]);
   db.close();
 });
-test('shared recipes accept catalogue strings and bounded painting work',()=>{
+test('valid long strokes share and invalid recipe data is rejected',()=>{
   const recipe=emptyRecipe();
   assert.equal(readRecipe({...recipe,bread:['simit']}),null);
   assert.equal(readRecipe({...recipe,pieces:[{food:['muz'],x:0,z:0,a:0}]}),null);
   const line=Array.from({length:160},(_,i)=>i%2?[0,0]:[1024,1024]);
-  assert.equal(shareableRecipe({...recipe,strokes:[{food:'cream',line}]}),null);
+  const painted={...recipe,strokes:[{food:'cream',line}]};
+  assert.deepEqual(shareableRecipe(painted).strokes,painted.strokes);
+  assert.deepEqual(recipeFromHash('#simit='+btoa(JSON.stringify(painted))).strokes,painted.strokes);
+  assert.equal(shareableRecipe({...recipe,strokes:[{food:'cream',line:[[1025,0]]}]}),null);
   assert.equal(readTable({v:1,cloth:['brick'],dishes:[]}),null);
   assert.equal(readRecipe({...recipe,bread:undefined}).bread,'simit');
   const input={title:'  Simit  sofram ',pose:{yaw:0,elevation:1},recipe};
   assert.equal(normalizePost(input).title,'Simit sofram');
   assert.throws(()=>normalizePost({...input,pose:{}}));
+});
+test('the brush samples ordinary gestures at normal spacing and caps work along long gestures',()=>{
+  const samples=(line,spacing,limit)=>{
+    const visits=[];alongPath(line,spacing,limit,(x,y)=>visits.push([x,y]));return visits;
+  };
+  assert.deepEqual(samples([[0,0],[0,12],[8,12]],5,32),[[0,0],[0,5],[0,10],[3,12],[8,12]]);
+  assert.deepEqual(samples([[7,9],[7,9]],3,32),[[7,9]]);
+  const zigzag=Array.from({length:160},(_,i)=>[i%2?1024:0,i]);
+  const visits=samples(zigzag,3,32);
+  assert.ok(visits.length<=32);assert.deepEqual(visits[0],[0,0]);assert.ok(visits.at(-1)[1]>158);
+  const ribbon=[];
+  alongPath([[0,0],[8,0],[8,1000]],1,4,(x,y)=>ribbon.push([x,y]),true);
+  assert.ok(ribbon.some(([x,y])=>x===8&&y===0),'a sharp turn between impressions survives');
 });
 test('large paintings publish with every stroke and topping and keep old album originals intact',()=>{
   const stroke=()=>({food:'ketcap',line:Array.from({length:150},(_,i)=>[700+i,800+Math.min(i,149-i)])});
