@@ -2,7 +2,9 @@ import { shareableRecipe } from '../src/shared/recipe.js';
 import { breadStackMessage, exceedsBreadStack } from '../src/shared/bread-stack.js';
 import { securityHeaders } from './security-headers.mjs';
 
-const root='/api/pano', rowLimit=8, bodyLimit=48*1024;
+// The editor can record 200 strokes of 160 coordinate pairs. Bound the
+// transport separately from the normalized scene that D1 actually stores.
+const root='/api/pano', rowLimit=8, bodyLimit=448*1024, sceneLimit=96*1024;
 const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{
   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers
 }});
@@ -47,7 +49,7 @@ export function normalizePost(input){
     finite(f.distance,.1,20)&&finite(f.tan,.1,1)&&finite(f.aspect,.1,12)
     ?{target:f.target,distance:f.distance,tan:f.tan,aspect:f.aspect}:undefined;
   const scene=JSON.stringify({recipe,angle,pose:camera,frame});
-  if(new TextEncoder().encode(scene).length>bodyLimit-512)fail(413,'Tarif çok büyük.');
+  if(new TextEncoder().encode(scene).length>sceneLimit)fail(413,'Tarif çok büyük.');
   return {title,scene};
 }
 function cookieName(url){return url.protocol==='https:'?'__Host-sofra-pano':'sofra-pano-dev';}

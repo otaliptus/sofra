@@ -54,6 +54,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     return map;
   }
   const loafCache=new Map(),crownCache=new Map(),coatings=new Map();
+  let coatingDensity=1000;
   let bread,breadId,lid;
   function activateBread(id='simit'){
     if(breadId===id)return;
@@ -541,6 +542,16 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     if(node.userData.draped)for(const mesh of node.children)mesh.geometry.dispose();
   }
   function sync(r,settle=false,fitView=true){
+    if(printOnly&&r!==recipe){
+      // Share a single texture budget among the painted foods in a print.
+      // An 80-piece recipe can otherwise allocate hundreds of canvas surfaces
+      // at editor resolution for a single 320px card.
+      const painted=r.pieces.filter(p=>p.marks?.length).length+Number(!!r.strokes.length);
+      coatingDensity=Math.min(1000,Math.floor(1400/Math.sqrt(Math.max(1,painted))));
+      for(const loaf of loafCache.values())if(loaf.coating){
+        loaf.group.remove(loaf.coating.mesh);loaf.coating.dispose();delete loaf.coating;
+      }
+    }
     selectionTargets=null;
     for(const [piece] of landing){
       const i=placed.findIndex(entry=>entry.piece===piece);
@@ -601,7 +612,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
   function paintLoaf(strokes){
     if(!bread.coating){
       if(!strokes.length)return;
-      bread.coating=createCoating(bread,art);bread.group.add(bread.coating.mesh);
+      bread.coating=createCoating(bread,art,coatingDensity);bread.group.add(bread.coating.mesh);
     }
     bread.coating.update(strokes);
   }
@@ -609,7 +620,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     let coat=coatings.get(p);
     if(!coat){
       if(!p.marks?.length)return;
-      coat=createCoating(modelFor(p),art);coat.mesh.userData.coating=true;coatings.set(p,coat);
+      coat=createCoating(modelFor(p),art,coatingDensity);coat.mesh.userData.coating=true;coatings.set(p,coat);
     }
     coat.update(p.marks||[],offsets[i]);
     if(coat.mesh.parent!==nodes[i])nodes[i].add(coat.mesh);
@@ -696,6 +707,12 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     }).observe(canvas);
   }
   return {sync,xy,pick,nearbyTap,support,lift,slip,paintBread,step,capture,setView,rotate,refreshCover,
+    disposePrint(){
+      if(!printOnly)return;
+      for(const coat of coatings.values())coat.dispose();
+      for(const loaf of loafCache.values())loaf.coating?.dispose();
+      renderer.dispose();renderer.forceContextLoss();
+    },
     coverPose,coverHandle,pickCover,covers,coverPlanePoint,dragCover,
     placeCut(piece,index){
       const ref=modelFor(piece);

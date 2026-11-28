@@ -8,6 +8,8 @@ The board stores a normalized recipe, camera framing and a plain-text title. The
 
 A browser can vote once on each other person's recipe per Istanbul calendar day. Weekly votes accumulate from Monday. All-time scores survive cleanup of old vote receipts. First pages are cached for up to 20 seconds. The individual post always checks its current visibility.
 
+Phone and tablet feeds draw small previews from the recipe artwork. Opening a post renders the saved camera view and caches the photo for later visits. The publish endpoint accepts up to 448 KiB of editor data, compacts redundant brush samples on dense paintings, and stores up to 96 KiB per normalized scene.
+
 Each browser can publish up to 10 recipes per Istanbul calendar day. The daily total includes recipes the author later removes.
 
 The daily and weekly boards include recipes published or voted on during that period. Recipes with votes lead, followed by new recipes with zero votes in reverse publication order. All-time rankings include every visible recipe.

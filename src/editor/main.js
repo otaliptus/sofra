@@ -9,7 +9,7 @@ import { editHistory } from './undo-history.js';
 import { chooseSlice } from './slicing.js';
 import { mountMusic, musicCredits } from './music.js';
 import { mountShelf } from '../shared/shelf.js';
-import { cameraNames, breads, cloths, ingredients, pantry, pasteRemaining, canMirror, canSlice, cutServings, wholeCuts, openingPercent, isTool, emptyRecipe, readRecipe, recipeFromHash, recipeURL, clamp, round, photoCovers, photoCoverFor, boundedCoverPose } from '../shared/recipe.js';
+import { cameraNames, breads, cloths, ingredients, pantry, pasteRemaining, canMirror, canSlice, cutServings, wholeCuts, openingPercent, isTool, emptyRecipe, readRecipe, shareableRecipe, paintingLimitMessage, recipeFromHash, recipeURL, clamp, round, photoCovers, photoCoverFor, boundedCoverPose } from '../shared/recipe.js';
 import { photoStore } from './album-store.js';
 import { teaName } from '../shared/tea.js';
 import { images as teaImages, drawPour } from '../shared/dish-drawing.js';
@@ -801,7 +801,9 @@ function photoPreview(record,fromAlbum=false){
     withArt(recipeArt(next),()=>{checkpoint();recipe=next;selected=-1;chooseBrush(null);sheet.close();leaveCamera();update();});
   };
   $('#share').onclick=async()=>{
-    const link=recipeURL(record.recipe);
+    const recipe=shareableRecipe(record.recipe);
+    if(!recipe){feedback.textContent=paintingLimitMessage;return;}
+    const link=recipeURL(recipe);
     try{await navigator.clipboard.writeText(link);feedback.textContent='Bağlantı kopyalandı.';}
     catch{const input=document.createElement('input');input.readOnly=true;input.value=link;feedback.replaceChildren(input);if(feedback.isConnected&&sheet.open)input.select();}
   };
@@ -816,7 +818,8 @@ function publishPhoto(record,fromAlbum){
     event.preventDefault();const visit=photos.send('publish');if(!visit)return;
     submit.disabled=true;feedback.textContent='Asılıyor…';
     try{
-      const {recipe,angle,pose,frame}=record;
+      const {angle,pose,frame}=record,recipe=shareableRecipe(record.recipe);
+      if(!recipe)throw Error(paintingLimitMessage);
       const result=await boardWrite('',{title:name.value,recipe,angle,pose,frame});
       if(!sheet.open||!photos.send('published',visit))return;
       dialog(result.created?'Tarifin panoda':'Bu tarif zaten panoda','<div class="buttons"><a id="see-post" class="primary">Panoda gör</a><button id="copy-post">Bağlantıyı kopyala</button><button id="copy-removal">Özel kaldırma bağlantısı</button></div><p class="feedback" role="status"></p>',true);
@@ -849,9 +852,16 @@ $('#album').onclick=async()=>{
   try{
     const records=await fetchAlbum('list');if(!gallery.isConnected)return;
     if(!records.length)$('.feedback').textContent='İlk fotoğrafını çek ve Sakla’ya bas.';
-    for(const r of records.reverse()){
+    for(const r of records){
       const b=document.createElement('button'),img=new Image();img.src=r.thumb;img.alt='Sofra '+r.id;
-      const label=document.createElement('small');label.textContent='№ '+r.id;b.append(img,label);b.onclick=()=>{if(photos.send('albumPhoto'))photoPreview(r,true);};gallery.append(b);
+      const label=document.createElement('small');label.textContent='№ '+r.id;b.append(img,label);
+      b.onclick=async()=>{
+        try{
+          const record=await fetchAlbum('get',r.id);
+          if(record&&sheet.open&&gallery.isConnected&&photos.send('albumPhoto'))photoPreview(record,true);
+        }catch{if(gallery.isConnected)$('.feedback').textContent='Fotoğraf açılamadı. Tekrar dene.';}
+      };
+      gallery.append(b);
     }
   }catch{if(gallery.isConnected)$('.feedback').textContent='Bu tarayıcıda albüm kullanılamıyor.';}
   if(read('sofra.table.v1') && gallery.isConnected){const p=document.createElement('p'),a=document.createElement('a');a.href='./table.html';a.textContent='Önceki kahvaltı masam';p.append(a);$('#sheet-content').append(p);}

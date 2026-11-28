@@ -40,6 +40,17 @@ test('Worker receipts, weekly scores and charged quotas across removal, republic
     return {status:response.status,data:await response.json()};
   }
   const input={title:'Test sofrası',recipe:emptyRecipe(),pose:{yaw:0,elevation:1}};
+  const large={...input,recipe:{...emptyRecipe(),strokes:Array.from({length:45},()=>({
+    food:'ketcap',line:Array.from({length:150},(_,i)=>[700+i,800])
+  }))}};
+  assert.ok(JSON.stringify(large).length>48*1024);
+  const painted=await send('b','','POST',large);
+  assert.equal(painted.status,201);
+  const loaded=await send('a','/'+painted.data.id,'GET');
+  assert.equal(loaded.data.recipe.strokes.length,45);
+  assert.equal((await send('b','','POST',large)).data.created,false);
+  assert.equal((await send('b','/'+painted.data.id,'DELETE')).status,200);
+  assert.equal((await send('b','','POST',{...input,padding:'x'.repeat(448*1024)})).status,413);
   const publish=()=>send('a','','POST',input);
   const first=await publish();assert.equal(first.status,201);
   const post='/'+first.data.id,vote=actor=>send(actor,post+'/vote');

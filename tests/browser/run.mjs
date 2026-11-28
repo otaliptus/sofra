@@ -1,6 +1,7 @@
 // Check event delivery in a real browser. All board API calls are intercepted.
 import assert from 'node:assert/strict';
 import {checkBreadStack} from './bread-stack.mjs';
+import {checkMobilePano} from './mobile-pano.mjs';
 import {checkPicking} from './picking.mjs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
@@ -186,6 +187,7 @@ try{
 
   await checkPicking(browser,base);
   await checkBreadStack(browser,base);
+  await checkMobilePano(browser,base);
 
   // The original hash format still arrives at the home page from saved links.
   const legacy=await browser.newPage();

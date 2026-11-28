@@ -277,8 +277,8 @@ function mapTexture(surface,color=false){
 // One conforming surface per decorated food. Only its unfinished stroke is
 // rasterized again while drawing. The low-resolution height field drives real
 // mesh vertices for side views, picking and the next ingredient's support.
-export function createCoating(ref,art){
-  const w=Math.max(16,Math.round(1000*ref.width)),h=Math.max(16,Math.round(1000*ref.height));
+export function createCoating(ref,art,density=1000){
+  const w=Math.max(16,Math.round(density*ref.width)),h=Math.max(16,Math.round(density*ref.height));
   const layers=[1,.32].map((ratio,i)=>{
     const width=Math.round(w*ratio),height=Math.round(h*ratio);
     const dry=canvas(width,height),wet=canvas(width,height);
@@ -287,7 +287,7 @@ export function createCoating(ref,art){
   const color=mapTexture(layers[0].wet.canvas,true),heightMap=mapTexture(layers[1].wet.canvas);
   const material=new THREE.MeshPhongMaterial({map:color,alphaTest:.13,side:THREE.DoubleSide,
     specular:0x353026,shininess:28,bumpMap:heightMap,bumpScale:.0016,specularMap:heightMap});
-  const nx=Math.max(12,Math.ceil(ref.width*150)),nz=Math.max(12,Math.ceil(ref.height*150));
+  const nx=Math.max(12,Math.ceil(ref.width*density*.15)),nz=Math.max(12,Math.ceil(ref.height*density*.15));
   const geometry=new THREE.PlaneGeometry(ref.width,ref.height,nx,nz);geometry.rotateX(-Math.PI/2);
   const mesh=new THREE.Mesh(geometry,material);mesh.castShadow=mesh.receiveShadow=true;
   const vertices=geometry.attributes.position;
@@ -371,5 +371,10 @@ export function createCoating(ref,art){
     }
     if(last)lastShape=shape;
   }
-  return {mesh,update,rise,dispose(){color.dispose();heightMap.dispose();geometry.dispose();material.dispose();}};
+  return {mesh,update,rise,dispose(){
+    color.dispose();heightMap.dispose();geometry.dispose();material.dispose();
+    for(const {dry,wet,stroke} of layers)for(const ctx of [dry,wet,stroke]){
+      if(ctx)ctx.canvas.width=ctx.canvas.height=1;
+    }
+  }};
 }

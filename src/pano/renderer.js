@@ -13,3 +13,7 @@ export async function printRecipe(post,size,canvas){
   }
   return board.capture(size);
 }
+export async function releasePrintStudio(){
+  const previous=studio;studio=null;lastPost=null;
+  if(previous)(await previous.catch(()=>null))?.disposePrint();
+}

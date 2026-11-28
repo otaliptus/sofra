@@ -51,6 +51,25 @@ test('shared recipes accept catalogue strings and bounded painting work',()=>{
   assert.equal(normalizePost(input).title,'Simit sofram');
   assert.throws(()=>normalizePost({...input,pose:{}}));
 });
+test('large paintings publish with every stroke and topping and keep old album originals intact',()=>{
+  const stroke=()=>({food:'ketcap',line:Array.from({length:150},(_,i)=>[700+i,800+Math.min(i,149-i)])});
+  const recipe={...emptyRecipe(),pieces:[{food:'kasar',x:0,z:0,a:.4,marks:Array.from({length:45},stroke)}]};
+  const input={title:'Kafam cok karisik',recipe,pose:{yaw:.2,elevation:1}};
+  assert.ok(JSON.stringify(input).length>48*1024);
+  const {scene}=normalizePost(input),marks=JSON.parse(scene).recipe.pieces[0].marks;
+  assert.equal(marks.length,45);
+  for(const mark of marks){
+    assert.deepEqual(mark.line[0],[700,800]);assert.deepEqual(mark.line.at(-1),[849,800]);
+    assert.ok(mark.line.some(([,y])=>y>=873));
+  }
+  assert.equal(recipe.pieces[0].marks[0].line.length,150);
+  assert.equal(normalizePost({...input,recipe:JSON.parse(scene).recipe}).scene,scene);
+  // A large scene already within the point budget stays lossless on the wire.
+  const strokes=Array.from({length:32},()=>({food:'jam',line:Array.from({length:156},()=>[1024,1024])}));
+  const big={...emptyRecipe(),strokes};
+  assert.ok(JSON.stringify(big).length>48*1024);
+  assert.deepEqual(JSON.parse(normalizePost({...input,recipe:big}).scene).recipe.strokes,strokes);
+});
 test('votes are atomic, credited to the vote date, immutable on retry and removed with the post',()=>{
   const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
   for(const name of ['0001_pano','0002_storage_budget','0003_browser_post_limit'])migrate(db,name);
