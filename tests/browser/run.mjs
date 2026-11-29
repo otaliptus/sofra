@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {checkBreadStack} from './bread-stack.mjs';
 import {checkMobilePano} from './mobile-pano.mjs';
 import {checkPicking} from './picking.mjs';
+import {checkZoom} from './zoom.mjs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
@@ -186,6 +187,7 @@ try{
   console.log('Board: both finished photo sizes survive a reload with WebGL disabled.');
 
   await checkPicking(browser,base);
+  await checkZoom(browser,base);
   await checkBreadStack(browser,base);
   await checkMobilePano(browser,base);
 

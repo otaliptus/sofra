@@ -45,6 +45,11 @@
     <section id="stage" aria-label="Kahvaltı tabağı">
       <canvas id="scene" tabindex="0" aria-label="Simit. Malzeme eklemek için tepsiyi kullan."></canvas>
       <div id="finder" hidden></div>
+      <div id="zoom" role="group" aria-label="Kamera yakınlığı" hidden>
+        <button id="zoom-out" type="button" aria-label="Uzaklaştır" title="Uzaklaştır (−)">−</button>
+        <button id="zoom-fit" type="button" aria-label="Varsayılan kadraja dön" title="Varsayılan kadraja dön (0)">1×</button>
+        <button id="zoom-in" type="button" aria-label="Yaklaştır" title="Yaklaştır (+)">+</button>
+      </div>
       <button id="turn" hidden title="Döndürmek için sürükle" aria-label="Malzemeyi döndür">⟳</button>
       <div id="edit-actions" role="group" aria-label="Düzenleme" hidden>
         <button id="mirror-action" type="button" hidden aria-pressed="false">Aynala</button>

@@ -47,3 +47,18 @@ test('the full editable scene stays in frame at portrait, landscape and shallow 
     }
   }
 });
+
+test('manual zoom scales around the fitted center and keeps the cloth within the clipping planes',()=>{
+  const camera=new OrthographicCamera(),orbit={yaw:.83,elevation:.20};
+  const boxes=[new Box3(new Vector3(-.55,0,-.45),new Vector3(.6,2.8,.5))];
+  const fit=zoom=>fitEditorCamera(camera,orbit,boxes,390,740,plateRadius,1.4,zoom);
+  fit(1);
+  const halfWidth=camera.right,center=(camera.top+camera.bottom)/2;
+  for(const zoom of [.6,1.25,2.5,1]){
+    fit(zoom);
+    assert.ok(Math.abs(camera.right*zoom-halfWidth)<1e-10);
+    assert.ok(Math.abs((camera.top+camera.bottom)/2-center)<1e-10);
+    assert.ok(new Vector3(0,-1,-1).unproject(camera).y>-.037);
+    assert.ok(new Vector3(0,1,1).unproject(camera).y<-.037);
+  }
+});

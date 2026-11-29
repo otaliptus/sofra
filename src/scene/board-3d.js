@@ -110,7 +110,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
   let selectionTargets=null;
   let supportBread=null,breadMarks='';
   let orbit={yaw:0,elevation:Math.PI/2},editPose=null,photoLens='tilt';
-  let editorAspect=1;
+  let editorAspect=1,editorZoom=1,photoZoom=1;
   const falls=[];
   const landing=new Map();
 
@@ -178,9 +178,15 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
   }
   function cameraPosition(){
     if(view)aimCamera(photoCamera,orbit,photoSetup.target,photoSetup.distance);
-    else if(viewportWidth&&viewportHeight)fitEditorCamera(editorCamera,orbit,editorBoxes,viewportWidth,viewportHeight,plateRadius,maxFocusHeight);
+    else if(viewportWidth&&viewportHeight)fitEditorCamera(editorCamera,orbit,editorBoxes,viewportWidth,viewportHeight,plateRadius,maxFocusHeight,editorZoom);
   }
   let viewportWidth=0,viewportHeight=0;
+  const photoTan=()=>photoSetup.tan/photoZoom;
+  function photoProjection(aspect,gateScale){
+    photoCamera.aspect=aspect;
+    photoCamera.fov=THREE.MathUtils.radToDeg(2*Math.atan(photoTan()*gateScale));
+    photoCamera.updateProjectionMatrix();
+  }
   function resize(draw=true){
     const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
     if(w!==viewportWidth||h!==viewportHeight){
@@ -188,8 +194,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     }
     framePixels=Math.min(w*.91,h*.93);
     if(view){
-      photoCamera.aspect=w/h;photoCamera.fov=THREE.MathUtils.radToDeg(2*Math.atan(photoSetup.tan*h/framePixels));
-      photoCamera.updateProjectionMatrix();
+      photoProjection(w/h,h/framePixels);
     }else{
       if(editorAspect!==w/h){
         editorAspect=w/h;
@@ -215,6 +220,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
   }
   function setView(id,saved){
     if(id&&!view){
+      photoZoom=1;
       for(const p of landing.keys()){
         const i=recipe.pieces.indexOf(p);if(i>=0){position(nodes[i],p,heights[i]);invalidatePose(i);}
       }
@@ -241,11 +247,21 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     if(view)photoSetup=composePhoto(subjectPoints(),orbit,photoLens);
     resize();
   }
+  function renderCamera(){
+    if(!cameraFrame)cameraFrame=requestAnimationFrame(()=>{cameraFrame=0;render(undefined,false);});
+  }
+  function zoom(){return view?photoZoom:editorZoom;}
+  function setZoom(value){
+    if(value===zoom())return;
+    if(view){photoZoom=value;photoProjection(viewportWidth/viewportHeight,viewportHeight/framePixels);}
+    else{editorZoom=value;cameraPosition();}
+    renderCamera();
+  }
   function rotate(dx,dy){
     orbit={yaw:(orbit.yaw-dx)%(Math.PI*2),elevation:clamp(orbit.elevation+dy,.20,Math.PI/2)};
     if(view)view='free';else editPose={...orbit};
     cameraPosition();
-    if(!cameraFrame)cameraFrame=requestAnimationFrame(()=>{cameraFrame=0;render(undefined,false);});
+    renderCamera();
   }
   function setRay(clientX,clientY){
     const b=canvas.getBoundingClientRect();ray.setFromCamera({x:(clientX-b.left)/b.width*2-1,y:1-(clientY-b.top)/b.height*2},camera);
@@ -679,8 +695,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     // Render the square gate at the actual export resolution, even on a phone.
     if(printOnly){
       if(canvas.width!==pixels||canvas.height!==pixels)renderer.setDrawingBufferSize(pixels,pixels,1);
-      photoCamera.aspect=1;photoCamera.fov=THREE.MathUtils.radToDeg(2*Math.atan(photoSetup.tan));
-      photoCamera.updateProjectionMatrix();
+      photoProjection(1,1);
       photoFocus.render(scene,photoCamera,photoSetup,pixels);
       return canvas;
     }
@@ -689,8 +704,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     const fov=photoCamera.fov,aspect=photoCamera.aspect;
     try{
       renderer.setDrawingBufferSize(pixels,pixels,1);
-      photoCamera.aspect=1;photoCamera.fov=THREE.MathUtils.radToDeg(2*Math.atan(photoSetup.tan));
-      photoCamera.updateProjectionMatrix();photoFocus.exportFrame(scene,photoCamera,photoSetup,pixels);
+      photoProjection(1,1);photoFocus.exportFrame(scene,photoCamera,photoSetup,pixels);
       out.getContext('2d').drawImage(canvas,0,0);
     }finally{
       renderer.setDrawingBufferSize(size.x,size.y,ratio);
@@ -706,7 +720,7 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
       if(canvas.clientWidth!==viewportWidth||canvas.clientHeight!==viewportHeight)resize();
     }).observe(canvas);
   }
-  return {sync,xy,pick,nearbyTap,support,lift,slip,paintBread,step,capture,setView,rotate,refreshCover,
+  return {sync,xy,pick,nearbyTap,support,lift,slip,paintBread,step,capture,setView,rotate,zoom,setZoom,refreshCover,
     disposePrint(){
       if(!printOnly)return;
       for(const coat of coatings.values())coat.dispose();
@@ -736,9 +750,9 @@ export async function createBoard(canvas,initial=emptyRecipe(),printOnly=false){
     restoreCover(){placeCover();render();},
     fitEditedCover(){measureEditor();cameraPosition();render(undefined,false);},
     changeCloth(id){setCloth(id);render();},
-    frame(){return {target:photoSetup.target.toArray(),distance:photoSetup.distance,tan:photoSetup.tan,aspect:editorAspect};},
+    frame(){return {target:photoSetup.target.toArray(),distance:photoSetup.distance,tan:photoTan(),aspect:editorAspect};},
     pose(){return {...orbit};},hasEditPose(){return !!editPose;},
-    resetOrbit(overhead=false){editPose=overhead?presetPose('top'):null;setView(view?'tilt':null);},
+    resetOrbit(overhead=false){editorZoom=1;editPose=overhead?presetPose('top'):null;setView(view?'tilt':null);},
     drinkSpot(id){
       const radius=foodModel(id).width/2;
       for(const ring of [Math.hypot(.48,.32),.77,.95]){

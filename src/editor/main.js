@@ -424,6 +424,29 @@ function freeRotate(dx,dy){
   }
   showHandle();hint('');
 }
+const zoomStops=[.6,.8,1,1.25,1.5,2,2.5];
+const zoomLabel=new Intl.NumberFormat('tr',{maximumFractionDigits:2});
+function showZoom(){
+  const value=board.zoom(),label=zoomLabel.format(value)+'×';
+  const fit=$('#zoom-fit');
+  fit.textContent=label;fit.setAttribute('aria-label',label+' · Varsayılan kadraja dön');
+  $('#zoom-out').disabled=value<=zoomStops[0];
+  $('#zoom-in').disabled=value>=zoomStops.at(-1);
+}
+function changeZoom(value){
+  if(!board||(gesture&&gesture.kind!=='pinch'))return;
+  const next=clamp(value,zoomStops[0],zoomStops.at(-1));if(next===board.zoom())return;
+  board.setZoom(next);showZoom();
+  if(!gesture)showHandle();
+}
+function stepZoom(direction){
+  const value=board.zoom();
+  const next=direction>0?zoomStops.find(z=>z>value+.001):zoomStops.findLast(z=>z<value-.001);
+  changeZoom(next??(direction>0?zoomStops.at(-1):zoomStops[0]));
+}
+$('#zoom-out').onclick=()=>stepZoom(-1);
+$('#zoom-in').onclick=()=>stepZoom(1);
+$('#zoom-fit').onclick=()=>changeZoom(1);
 // Browsers can synthesize a double-click after a short touch drag. Only two
 // completed empty taps should activate the camera shortcut.
 let emptyTaps=0;
@@ -559,11 +582,47 @@ canvas.addEventListener('dblclick',e=>{
   if(!board||emptyTaps<2)return;
   emptyTaps=0;
   if(mode==='camera'){if(!board.pickCover(e.clientX,e.clientY))camera('tilt');return;}
-  if(!board.pickCover(e.clientX,e.clientY)&&!board.pick(e.clientX,e.clientY)){board.resetOrbit(true);showHandle();}
+  if(!board.pickCover(e.clientX,e.clientY)&&!board.pick(e.clientX,e.clientY)){board.resetOrbit(true);showZoom();showHandle();}
 });
-canvas.addEventListener('pointerdown',begin);canvas.addEventListener('pointermove',pointerMove);
-canvas.addEventListener('pointerup',ended);canvas.addEventListener('pointercancel',ended);
-canvas.addEventListener('lostpointercapture',ended);
+// A second finger takes ownership from the single-finger tool. Consume the
+// remaining finger until release so a pinch cannot drop food or leave a mark.
+const touches=new Map();
+let touchSelection,touchBrush;
+function touchSpan(){
+  const [a,b]=touches.values();
+  return Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY));
+}
+function anchorPinch(){
+  if(touches.size===2){gesture.span=touchSpan();gesture.zoom=board.zoom();}
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(!board||e.pointerType!=='touch'){begin(e);return;}
+  if(gesture&&gesture.kind!=='pinch'&&!touches.has(gesture.id))return;
+  if(!touches.size){touchSelection=selected;touchBrush=brush;}
+  touches.set(e.pointerId,e);
+  if(touches.size===1){begin(e);return;}
+  canvas.setPointerCapture(e.pointerId);
+  if(gesture?.kind!=='pinch'){
+    if(gesture)ended({type:'pointercancel',pointerType:'touch',pointerId:gesture.id});
+    gesture={kind:'pinch'};emptyTaps=0;selected=touchSelection;
+    if(brush!==touchBrush)chooseBrush(touchBrush);
+    knife.hidden=true;hint('');showHandle();
+  }
+  anchorPinch();
+});
+canvas.addEventListener('pointermove',e=>{
+  if(touches.has(e.pointerId))touches.set(e.pointerId,e);
+  if(gesture?.kind!=='pinch'){pointerMove(e);return;}
+  if(touches.size===2&&touches.has(e.pointerId))changeZoom(gesture.zoom*touchSpan()/gesture.span);
+});
+function releasePointer(e){
+  const tracked=touches.delete(e.pointerId);
+  if(gesture?.kind!=='pinch'){ended(e);return;}
+  if(!tracked)return;
+  if(touches.size){anchorPinch();return;}
+  gesture=null;showHandle();queueMicrotask(drainArt);
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,releasePointer);
 canvas.addEventListener('pointerleave',()=>knife.hidden=true);
 function angleAt(e,p){const q=board.xy(e.clientX,e.clientY,board.handle(selected)?.height||0);return Math.atan2(q.z-p.z,q.x-p.x);}
 function coverAngle(e,pose,height){
@@ -634,17 +693,18 @@ turn.onclick=e=>{
   rotatePiece(recipe.pieces[selected],recipe.pieces[selected].a+Math.PI/12);
 };
 canvas.addEventListener('wheel',e=>{
-  if(!board||gesture||e.ctrlKey||!e.deltaY)return;
-  if(board.pickCover(e.clientX,e.clientY)){
-    e.preventDefault();
+  if(!board||gesture||!e.deltaY)return;
+  const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
+  e.preventDefault();
+  if(!e.ctrlKey&&board.pickCover(e.clientX,e.clientY)){
     if(mode==='edit'){chooseBrush(null);selected=coverSelection;}
-    const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
     twistCover(clamp(pixels*.002,-Math.PI/8,Math.PI/8),true);return;
   }
-  if(mode==='camera')return;
-  const i=board.pick(e.clientX,e.clientY)?.i??-1;if(!movablePiece(i))return;
-  e.preventDefault();selected=i;const piece=recipe.pieces[i];
-  rotatePiece(piece,piece.a+Math.sign(e.deltaY)*.14,true);
+  if(!e.ctrlKey&&mode==='edit'){
+    const i=board.pick(e.clientX,e.clientY)?.i??-1;
+    if(movablePiece(i)){selected=i;const piece=recipe.pieces[i];rotatePiece(piece,piece.a+Math.sign(e.deltaY)*.14,true);return;}
+  }
+  changeZoom(board.zoom()*Math.exp(-clamp(pixels,-180,180)*(e.ctrlKey ? .01 : .002)));
 },{passive:false});
 function dialog(title,html,photoDialog=false){
   if(!photoDialog)photos.send('dismiss');
@@ -656,7 +716,7 @@ function dialog(title,html,photoDialog=false){
 function endService(){cancelAnimationFrame(teaFrame);drinkService?.close();drinkService=null;}
 sheet.addEventListener('close',()=>{if(!sheet.open){endService();if(photos.state!=='encoding'&&photos.state!=='idle')photos.send('dismiss');}});
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close();});
-$('#help').onclick=()=>dialog('Nasıl oynanır?','<ul><li>Malzemeyi raftan alıp ekmeğin üstüne veya tabağa bırak. Seçili malzemeyi yuvarlak tutamaçla döndür, Kaldır düğmesiyle kaldır.</li><li>Sivri biberi Aynala ile ters çevir. Biberi veya zeytini seçip Dilimle ile halkalara kes. Dilimlerde Kalınlık ile inceliği ayarla.</li><li>Sofradaki içeceğe dokun. Çayı doldur, ayranın folyosunu soy veya kutuya pipet tak.</li><li>Kâseyi seç. Tek dokunuş bir porsiyon koyar. Kaymağı ve salçaları bıçakla yay, reçel ve menemeni kaşıkla gezdir. Ketçap ve mayonez için basılı tutarak bir damla sık veya sürükleyerek ince bir şerit çiz. Aleti bırakmak için × düğmesine dokun.</li><li>Sofranın boş bir yerini sürükleyerek etrafında dön. Fareyle sağ tuşu da kullanabilirsin. Boş bir yere çift dokununca tepeden bakarsın.</li><li>Alt ekmeği seçip Kaldır’a dokun. Ekmek menüsünden de alt parçayı kaldırabilir veya geri koyabilirsin. Üst parça tabağın yanında başlar. Raftaki son dört ekmek yarısını da tabağa sürükleyebilirsin. Sofrada ve Foto’da üst parçayı sürükle, ⟳ tutamacıyla döndür. Sofradan almak için üst parçayı seçip Kaldır’a dokun. Kamerayı çevirmek için sofrayı sürükle. Foto’ya tekrar basınca çekersin.</li></ul><p>Klavye ile rafta okları ve Enter’ı kullan. Tabakta [ ve ] ile seç, oklarla taşı, R ile döndür, Delete ile kaldır. Foto’da ⟳ odaktayken oklarla üst parçayı taşı. R ve Shift+R ile ince döndür. Sofra odaktayken oklar kamerayı çevirir. Kaldır ile bir sürmeyi veya malzemenin tamamını seç. Geri al veya Ctrl/⌘ Z, son düzenlemeyi geri alır.</p>'+musicCredits());
+$('#help').onclick=()=>dialog('Nasıl oynanır?','<ul><li>Malzemeyi raftan alıp ekmeğin üstüne veya tabağa bırak. Seçili malzemeyi yuvarlak tutamaçla döndür, Kaldır düğmesiyle kaldır.</li><li>Sivri biberi Aynala ile ters çevir. Biberi veya zeytini seçip Dilimle ile halkalara kes. Dilimlerde Kalınlık ile inceliği ayarla.</li><li>Sofradaki içeceğe dokun. Çayı doldur, ayranın folyosunu soy veya kutuya pipet tak.</li><li>Kâseyi seç. Tek dokunuş bir porsiyon koyar. Kaymağı ve salçaları bıçakla yay, reçel ve menemeni kaşıkla gezdir. Ketçap ve mayonez için basılı tutarak bir damla sık veya sürükleyerek ince bir şerit çiz. Aleti bırakmak için × düğmesine dokun.</li><li>Sofranın boş bir yerini sürükleyerek etrafında dön. Fareyle sağ tuşu da kullanabilirsin. Boş bir yere çift dokununca tepeden bakarsın. İki parmakla, boş alanda tekerlekle veya − ve + ile yakınlığı ayarla. Ortadaki sayıya dokunarak ilk kadraja dön.</li><li>Alt ekmeği seçip Kaldır’a dokun. Ekmek menüsünden de alt parçayı kaldırabilir veya geri koyabilirsin. Üst parça tabağın yanında başlar. Raftaki son dört ekmek yarısını da tabağa sürükleyebilirsin. Sofrada ve Foto’da üst parçayı sürükle, ⟳ tutamacıyla döndür. Sofradan almak için üst parçayı seçip Kaldır’a dokun. Kamerayı çevirmek için sofrayı sürükle. Foto’ya tekrar basınca çekersin.</li></ul><p>Klavye ile rafta okları ve Enter’ı kullan. Tabakta [ ve ] ile seç, oklarla taşı, R ile döndür, Delete ile kaldır. Foto’da ⟳ odaktayken oklarla üst parçayı taşı. R ve Shift+R ile ince döndür. Sofra odaktayken oklar kamerayı çevirir. Kaldır ile bir sürmeyi veya malzemenin tamamını seç. Geri al veya Ctrl/⌘ Z, son düzenlemeyi geri alır.</p>'+musicCredits());
 function startBreakfast(id,cloth,random=false){
   artQueue.length=0;
   const next=emptyRecipe(id,cloth),foods=[];
@@ -675,7 +735,7 @@ function startBreakfast(id,cloth,random=false){
     }
     if(sheet.open)sheet.close();
     if(mode==='camera')leaveCamera();
-    board.resetOrbit();update();hint(random?'':'Üst parçayı tutup taşıyabilirsin.');
+    board.resetOrbit();showZoom();update();hint(random?'':'Üst parçayı tutup taşıyabilirsin.');
   });
 }
 $('#grand-reset').onclick=()=>{
@@ -754,7 +814,7 @@ function camera(a){
   $('#back').hidden=$('#views').hidden=$('#finder').hidden=false;
   showCoverChoice();
   for(const b of $('#views').children)b.setAttribute('aria-pressed',String(b.dataset.angle===a));
-  board.setView(a);
+  board.setView(a);showZoom();
   if(photoStackBlocked()){
     recipe.photoCover='open';board.refreshCover();showCoverChoice();save();
   }else coverHint();
@@ -762,7 +822,7 @@ function camera(a){
 }
 function leaveCamera(){
   if(gesture)return;
-  photos.send('dismiss');mode='edit';$('#game').classList.remove('camera');$('#back').hidden=$('#views').hidden=$('#finder').hidden=$('#cover-control').hidden=true;board.setView(null);showHandle();lidButton();hint('');
+  photos.send('dismiss');mode='edit';$('#game').classList.remove('camera');$('#back').hidden=$('#views').hidden=$('#finder').hidden=$('#cover-control').hidden=true;board.setView(null);showZoom();showHandle();lidButton();hint('');
 }
 coverSelect.onchange=()=>{
   const choice=coverSelect.value;
@@ -877,6 +937,9 @@ document.addEventListener('keydown',e=>{
 });
 function editKey(e){
   if(sheet.open||!board||gesture||e.target===coverSelect||e.target.closest?.('#radio'))return;
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.target===canvas||e.target.closest?.('#zoom'))&&['+','=','-','0'].includes(e.key)){
+    e.preventDefault();if(e.key==='0')changeZoom(1);else stepZoom(e.key==='-'?-1:1);return;
+  }
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();undo();return;}
   if(e.key==='Escape'){if(mode==='camera')leaveCamera();else{chooseBrush(null);selected=-1;showHandle();}return;}
   if(mode==='edit'&&e.target===canvas&&['[',']'].includes(e.key)){
@@ -918,7 +981,7 @@ function editKey(e){
   if(e.key.toLowerCase()==='r')rotatePiece(p,p.a+.15);
 }
 new ResizeObserver(()=>requestAnimationFrame(showHandle)).observe(stage);
-window.render_game_to_text=()=>JSON.stringify({ready:!!board,mode,photo:photos.state,gesture:gesture?.kind??null,angle,selected,brush,music:music.state(),camera:board?.pose(),drinkService:drinkService?.state()??null,coordinates:'x right, z down, one unit is the bread width',...recipe,photoCover:photoCoverFor(recipe),visibleCoverPose:board?.coverPose()});
+window.render_game_to_text=()=>JSON.stringify({ready:!!board,mode,photo:photos.state,gesture:gesture?.kind??null,angle,selected,brush,music:music.state(),camera:board?.pose(),zoom:board?.zoom(),drinkService:drinkService?.state()??null,coordinates:'x right, z down, one unit is the bread width',...recipe,photoCover:photoCoverFor(recipe),visibleCoverPose:board?.coverPose()});
 window.advanceTime=ms=>board?.step(ms);
 function openSharedLink(){
   if(!board)return;
@@ -952,7 +1015,7 @@ window.addEventListener('hashchange',openSharedLink);
 try{
   const studio=import('../scene/board-3d.js').then(({createBoard})=>createBoard(canvas,recipe));
   [board]=await Promise.all([studio,prepareArt(recipeArt(recipe))]);
-  update();$('#shutter').disabled=$('#grand-reset').disabled=false;
+  update();showZoom();$('#zoom').hidden=false;$('#shutter').disabled=$('#grand-reset').disabled=false;
   hint(recipe.coverRemoved||recipe.pieces.length||recipe.strokes.length?'':'Üst parçayı tutup taşıyabilirsin.',3600);
   openSharedLink();drainArt();
 }catch(err){console.error(err);hint('Sofra açılamadı. WebGL destekli bir tarayıcıda yenile.',0);}

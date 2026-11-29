@@ -24,7 +24,7 @@ try{
   await page.goto(base.href);
   await page.waitForFunction(()=>window.render_game_to_text&&JSON.parse(render_game_to_text()).ready);
   const click=id=>page.locator('#'+id).click();
-  await click('shutter');await click('shutter');await click('keep');
+  await click('shutter');await click('zoom-in');await click('shutter');await click('keep');
   await page.locator('#remix').waitFor();await page.locator('#sheet .close').click();await click('back');
   await click('album');await page.locator('.gallery button').first().click();await click('share');
   const link=await page.evaluate(()=>window.copiedRecipe);
@@ -34,7 +34,9 @@ try{
   const permalink=new URL(await page.locator('#see-post').getAttribute('href'));
   const reader=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
   const stored=await reader.request.get(new URL('/api/pano/'+permalink.searchParams.get('p'),base).href);
-  assert.equal(stored.status(),200);assert.deepEqual((await stored.json()).recipe,shared);
+  assert.equal(stored.status(),200);
+  const post=await stored.json();assert.deepEqual(post.recipe,shared);
+  assert.equal(post.frame.tan,18/55/1.25,'the public portrait retains the zoomed film gate');
   await reader.goto(permalink.href);
   await reader.waitForFunction(()=>document.querySelector('#portrait img')?.naturalWidth===640,null,{timeout:60000});
   if(process.env.SOFRA_SCREENSHOT)await reader.screenshot({path:process.env.SOFRA_SCREENSHOT});

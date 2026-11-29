@@ -50,6 +50,11 @@ nav button:hover,.rail-end:hover,#views button:hover { color: white; }
 @media(max-width:700px){nav{position:relative;}#radio{position:static;}#music-panel{top:calc(100% + 3px);}}
 @media(max-height:440px){#radio #music-toggle{width:28px;height:28px;}}
 #stage { min-height: 0; position: relative; background: #463b35 var(--cloth-image) center/auto 95%; overflow: hidden; isolation: isolate; touch-action: none; }
+#zoom { position:absolute; z-index:2; top:8px; right:8px; display:flex; align-items:center; border:1px solid #cfbd9c; border-radius:24px; background:#28231e; color:#fff4e3; }
+#zoom button { min-width:40px; height:40px; padding:0 4px; border-radius:22px; touch-action:manipulation; font-size:20px; }
+#zoom #zoom-fit { width:48px; font-size:13px; font-variant-numeric:tabular-nums; }
+#zoom button:disabled { opacity:.4; }
+@media(max-width:700px){#stage #coach{top:56px;}}
 #cloths { position:absolute; z-index:2; bottom:12px; left:12px; display:flex; gap:2px; padding:2px; border:1px solid #cfbd9c; border-radius:24px; background:#28231e; }
 #cloths button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:40px; padding:0 11px; border-radius:22px; color:#e8dece; font-size:13px; }
 #cloths button::before { content:''; width:19px; height:19px; border-radius:50%; background:var(--swatch) center/34px auto; box-shadow:0 0 0 1px #8d8270; }
