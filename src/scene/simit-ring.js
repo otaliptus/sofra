@@ -6,12 +6,16 @@ export function simitRing(mask,width,height,depth,crown){
   const steps=256,tau=2*Math.PI,edges=[];
   for(let i=0;i<steps;i++){
     const a=i*tau/steps,c=Math.cos(a),s=Math.sin(a);
-    let inner=1,outer=0;
-    for(let j=40;j<326;j++){
+    // Only the first and last opaque sample define this spoke, even if the
+    // photographed crust has gaps between them.
+    const opaque=j=>{
       const r=j/600;
-      if(mask.alpha(.5+r*c,.5+r*s*width/height)<.78)continue;
-      inner=Math.min(inner,r);outer=r;
-    }
+      return mask.alpha(.5+r*c,.5+r*s*width/height)>=.78;
+    };
+    let first=40,last=325;
+    while(first<=last&&!opaque(first))first++;
+    while(last>first&&!opaque(last))last--;
+    const inner=first<=last?first/600:1,outer=first<=last?last/600:0;
     edges.push([inner+.0015,outer-.0015]);
   }
   function boundaries(angle){
@@ -31,23 +35,29 @@ export function simitRing(mask,width,height,depth,crown){
     return peak(f,angle);
   }
   function surface(rows,point,reverse=false){
-    const positions=[],uv=[],indices=[];
+    const count=(steps+1)*(rows+1);
+    const positions=new THREE.BufferAttribute(new Float32Array(count*3),3);
+    const uv=new THREE.BufferAttribute(new Float32Array(count*2),2);
+    const indices=new Uint16Array(steps*rows*6);
+    const stride=rows+1;
+    const face=reverse?[0,1,stride,1,stride+1,stride]:[0,stride,1,1,stride,stride+1];
+    let index=0;
     for(let i=0;i<=steps;i++){
       const angle=i*tau/steps,[lo,hi]=edges[i%steps];
+      const c=Math.cos(angle),s=Math.sin(angle);
       for(let j=0;j<=rows;j++){
-        const [r,y,sideUV]=point(j/rows,lo,hi,angle);
-        const x=r*width*Math.cos(angle),z=r*width*Math.sin(angle);
-        positions.push(x,y,z);
-        uv.push(...(sideUV?[i/steps,sideUV[0]]:[.5+x/width,.5-z/height]));
+        const [r,y,wallV]=point(j/rows,lo,hi,angle);
+        const x=r*width*c,z=r*width*s,a=i*stride+j;
+        positions.setXYZ(a,x,y,z);
+        if(wallV===undefined)uv.setXY(a,.5+x/width,.5-z/height);
+        else uv.setXY(a,i/steps,wallV);
         if(i===steps||j===rows)continue;
-        const a=i*(rows+1)+j,b=a+rows+1;
-        if(reverse)indices.push(a,a+1,b,a+1,b+1,b);
-        else indices.push(a,b,a+1,a+1,b,b+1);
+        for(const corner of face)indices[index++]=a+corner;
       }
     }
     const g=new THREE.BufferGeometry();
-    g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();
+    g.setAttribute('position',positions);g.setAttribute('uv',uv);
+    g.setIndex(new THREE.BufferAttribute(indices,1));g.computeVertexNormals();
     const n=g.attributes.normal;
     for(let j=0;j<=rows;j++){
       const k=steps*(rows+1)+j;
@@ -63,16 +73,21 @@ export function simitRing(mask,width,height,depth,crown){
     return surface(5,(f,lo,hi)=>{
       const dir=inner?1:-1,r=inner?lo:hi;
       const lip=-.0025*Math.sin(Math.PI*f);
-      return [r+dir*(inset*f*f+lip),peak(inner?0:1,0)*(1-f),[1-f]];
+      return [r+dir*(inset*f*f+lip),peak(inner?0:1,0)*(1-f),1-f];
     },inner);
   }
   const outer=wall(false),inner=wall(true);
+  const offset=outer.attributes.position.count;
   for(const key of ['position','normal','uv']){
     const a=outer.attributes[key],b=inner.attributes[key];
-    outer.setAttribute(key,new THREE.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+    const joined=new Float32Array(a.array.length+b.array.length);
+    joined.set(a.array);joined.set(b.array,a.array.length);
+    outer.setAttribute(key,new THREE.BufferAttribute(joined,a.itemSize));
   }
-  const offset=inner.attributes.position.count;
-  outer.setIndex([...outer.index.array,...inner.index.array.map(i=>i+offset)]);
+  const indices=new Uint16Array(outer.index.count+inner.index.count);
+  indices.set(outer.index.array);
+  for(let i=0;i<inner.index.count;i++)indices[outer.index.count+i]=inner.index.array[i]+offset;
+  outer.setIndex(new THREE.BufferAttribute(indices,1));
   inner.dispose();
   return {top:surface(crown?24:2,(f,lo,hi,a)=>[lo+(hi-lo)*f,peak(f,a)]),sides:outer,
     bottom:surface(crown?14:2,(f,lo,hi)=>[lo+inset+(hi-lo-inset*2)*f,0],true),topY};

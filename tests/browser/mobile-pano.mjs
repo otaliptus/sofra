@@ -13,6 +13,13 @@ export async function checkMobilePano(browser,base){
   try{
     await page.addInitScript(id=>{
       sessionStorage.setItem('sofra.pano.rendering',id);
+      window.previewEncodes={};
+      const encode=HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob=function(...args){
+        const card=this.closest('.pin');
+        if(card)window.previewEncodes[card.href]=(window.previewEncodes[card.href]||0)+1;
+        return encode.apply(this,args);
+      };
       const getContext=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(type,...args){
         if(type.startsWith('webgl'))throw Error('Unexpected 3D on mobile feed or interrupted portrait');
@@ -25,7 +32,9 @@ export async function checkMobilePano(browser,base){
     const painted=selector=>page.waitForFunction(s=>document.querySelector(s)?.naturalWidth>0,selector);
     await painted('.pin .picture img');await page.locator('.pin').last().scrollIntoViewIfNeeded();
     await painted('.pin:last-child .picture img');await page.locator('[data-sort=week]').click();
-    await painted('.pin .picture img');await card.click();
+    await painted('.pin .picture img');
+    assert.equal(await card.evaluate(a=>window.previewEncodes[a.href]),1,'an already visible recipe reuses its preview across rankings');
+    await card.click();
     await page.locator('#ingredients').waitFor();await painted('#portrait .picture img');await page.locator('#close').click();
     assert.equal(documents,1);assert.deepEqual(workers,[]);assert.deepEqual(errors,[]);
     console.log('Mobile Pano: scroll, sort and interrupted portrait used one document and zero 3D workers.');
